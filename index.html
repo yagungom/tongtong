@@ -16,7 +16,9 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/fx.css">
   <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/fx.js"></script>
   <!-- 방문 통계 (Vercel Web Analytics: 쿠키 없음, 같은 도메인에서만 불러옴) -->
   <script defer src="/_vercel/insights/script.js"></script>
 </head>
@@ -31,7 +33,7 @@
         <div class="tn-setup">
           <div class="logo tn-logo">
             <h1><span class="l1">통통</span><span class="l2">테니스!</span></h1>
-            <p class="tagline">화면 반쪽에 한 명씩 서면 <b>손이 라켓</b>이 돼요</p>
+            <p class="tagline" data-rotate="공이 오면 *톡!* 쳐서 넘겨요|*세게* 휘두르면 스매시!|폰으로는 *손가락*이 라켓이에요">화면 반쪽에 한 명씩 서면 <b>손이 라켓</b>이 돼요</p>
           </div>
           <div class="tn-cards">
             <div class="card tn-player p0">
@@ -135,8 +137,8 @@
       <section id="scr-result" class="screen passthrough">
         <div class="card tn-result">
           <div class="tn-res-title" id="res-title"></div>
-          <div class="tn-res-score"><span id="res-name0"></span><b id="res-score"></b><span id="res-name1"></span></div>
-          <div class="tn-res-stats" id="res-stats"></div>
+          <div class="tn-res-score"><span id="res-name0"></span><b id="res-score" data-countup></b><span id="res-name1"></span></div>
+          <div class="tn-res-stats" id="res-stats" data-countup></div>
           <div class="row">
             <button type="button" class="btn btn-primary" id="btn-retry">한 판 더!</button>
             <button type="button" class="btn" id="btn-home">처음으로</button>
