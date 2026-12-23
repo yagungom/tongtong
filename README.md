@@ -95,7 +95,9 @@
 ```
 index.html              화면 구성
 manifest.webmanifest    홈 화면에 추가용
-css/style.css           디자인
+css/kit.css             무브잼 공통 화면 틀 (첫 화면·흰 팝업·랭킹·설정). 여러 게임이 같은 파일을 쓰니 고칠 땐 모든 저장소에 똑같이
+css/style.css           이 게임만의 색과 제목 움직임
+fonts/                  Pretendard 700·800·900 (OFL, 자체 호스팅)
 js/config.js            ★ 코트·규칙·선수 종류·인식 화질 숫자
 js/main.js              화면 흐름 (시작·대기실·결과·설정)
 js/game.js              게임 엔진 (공 물리·라켓 판정·점수·컴퓨터 선수·폰 모드 터치·그리기)

@@ -1,15 +1,16 @@
 // 통통 테니스 — 화면 흐름 담당
-import { $, $$, store } from './util.js';
+import { $, $$, el, store } from './util.js';
 import * as fs from './fullscreen.js';
 import { TennisEngine } from './game.js';
 import { TennisSound } from './sound.js';
 import { DuoVision } from './duo-vision.js';
-import { LEVELS, RULES, QUALITY } from './config.js';
+import { COURT, LEVELS, RULES, QUALITY } from './config.js';
 
 const params = new URLSearchParams(location.search);
 const canvas = $('#game');
 const sound = new TennisSound();
 const engine = new TennisEngine(canvas, sound);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const forceTouch = params.has('mouse') || params.has('touch'); // PC 확인용: 폰 모드로 마우스 플레이
 
 // ── 설정 (이 기기에만 저장) ──
@@ -38,7 +39,7 @@ let loadCancelled = false;
 function show(name) {
   $$('.screen').forEach((s) => s.classList.toggle('on', s.id === `scr-${name}`));
   document.body.dataset.screen = name;
-  checkRotate();
+  applyLayout();
 }
 
 // 이름: 화면에만 쓰고(글자로만 출력) 이 기기에만 저장. 꺾쇠·제어문자 제거, 6글자
@@ -47,26 +48,52 @@ const hasHuman = () => settings.types.some((t) => t !== 'cpu');
 const isTouchPlay = () => settings.play === 'touch' && hasHuman();
 const needsCamera = () => settings.play === 'camera' && hasHuman();
 
-// ── 시작 화면 ──
+// ── 첫 화면(카메라로·폰으로) → 두 선수 고르기 팝업 ──
 function renderSetup() {
   for (let s = 0; s < 2; s++) {
     $(`#name${s}`).value = settings.names[s] || '';
     $$(`.seg[data-side="${s}"] .seg-btn`).forEach((b) => b.setAttribute('aria-checked', String(b.dataset.type === settings.types[s])));
   }
   $$('#target-row .seg-btn').forEach((b) => b.setAttribute('aria-checked', String(Number(b.dataset.target) === settings.target)));
-  $$('#play-row .seg-btn').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.play === settings.play)));
   $$('#facing-row .seg-btn').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.facing === settings.facing)));
   const cam = needsCamera();
-  $('#facing-row').hidden = !cam; $('#facing-lbl').hidden = !cam;
-  $('#btn-start').textContent = hasHuman() ? '경기 시작!' : '🤖 컴퓨터끼리 구경하기';
+  $('#facing-row').hidden = $('#setup-privacy').hidden = !cam;
+  $('#btn-start').textContent = hasHuman() ? '경기 시작!' : '컴퓨터끼리 구경하기';
 }
 for (let s = 0; s < 2; s++) {
   $$(`.seg[data-side="${s}"] .seg-btn`).forEach((b) => b.addEventListener('click', () => { settings.types[s] = b.dataset.type; saveSettings(); renderSetup(); }));
   $(`#name${s}`).addEventListener('change', (e) => { settings.names[s] = e.target.value.trim().slice(0, 6); saveSettings(); });
 }
 $$('#target-row .seg-btn').forEach((b) => b.addEventListener('click', () => { settings.target = Number(b.dataset.target); saveSettings(); renderSetup(); }));
-$$('#play-row .seg-btn').forEach((b) => b.addEventListener('click', () => { settings.play = b.dataset.play; saveSettings(); renderSetup(); }));
+function openSetup(play) { settings.play = play; saveSettings(); renderSetup(); show('setup'); }
+$('#btn-cam').addEventListener('click', () => openSetup('camera'));
+$('#btn-phone').addEventListener('click', () => openSetup('touch'));
+$('#btn-setup-back').addEventListener('click', () => show('title'));
 $$('#facing-row .seg-btn').forEach((b) => b.addEventListener('click', () => { settings.facing = b.dataset.facing; settings.cameraId = ''; saveSettings(); renderSetup(); }));
+
+// ── 화면 채우기 ──
+//  첫 화면·팝업과 폰 모드: 화면 전체를 씀 (가로·세로 모두)
+//  카메라 모드로 노는 동안: TV 미러링용 16:9 고정
+const stageEl = $('#stage');
+function applyLayout() {
+  const fill = !engine.input;
+  document.body.classList.toggle('fill', fill);
+  let W = COURT.W, H = COURT.H;
+  if (fill) {
+    const r = stageEl.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      const a = clamp(r.width / r.height, 0.4, 2.5); // 짧은 쪽 = 720
+      if (a >= 1) { H = 720; W = 720 * a; } else { W = 720; H = 720 / a; }
+    }
+  }
+  engine.resize(W, H);
+  checkRotate();
+}
+let layoutRaf = 0;
+function queueLayout() { cancelAnimationFrame(layoutRaf); layoutRaf = requestAnimationFrame(applyLayout); }
+window.addEventListener('resize', queueLayout);
+window.visualViewport?.addEventListener('resize', queueLayout);
+window.addEventListener('orientationchange', () => setTimeout(applyLayout, 250));
 
 function goTitle() {
   loadCancelled = true;
@@ -79,6 +106,7 @@ function goTitle() {
   renderSetup();
   show('title');
 }
+const backToSetup = () => { goTitle(); show('setup'); };
 
 $('#btn-start').addEventListener('click', () => startGame());
 
@@ -126,14 +154,14 @@ function showCamError(e) {
   const name = e?.name || '';
   let title = '카메라를 켤 수 없어요', msg = '';
   if (name === 'NotAllowedError' || name === 'SecurityError') { title = '카메라 권한이 필요해요'; msg = '주소창 옆 자물쇠 → 권한 → 카메라 허용 후 다시 시도해 주세요. 영상은 이 기기 밖으로 나가지 않아요.'; }
-  else if (name === 'NotFoundError' || name === 'OverconstrainedError') { msg = '카메라를 찾지 못했어요. 시작 화면에서 후면/전면을 바꿔 보세요.'; settings.cameraId = ''; saveSettings(); }
+  else if (name === 'NotFoundError' || name === 'OverconstrainedError') { msg = '카메라를 찾지 못했어요. 앞쪽·뒤쪽 카메라를 바꾸거나 폰으로 해 보세요.'; settings.cameraId = ''; saveSettings(); }
   else if (name === 'NotReadableError') msg = '다른 앱이 카메라를 쓰고 있어요. 그 앱을 닫고 다시 시도해 주세요.';
   else if (!window.isSecureContext) msg = '카메라는 https 주소에서만 켜져요.';
   else msg = '사람 인식 엔진을 불러오지 못했어요. 새로고침 후 다시 시도해 주세요.';
   $('#camerr-title').textContent = title; $('#camerr-text').textContent = msg;
   show('camerr');
 }
-$('#btn-cancel-load').addEventListener('click', () => goTitle());
+$('#btn-cancel-load').addEventListener('click', backToSetup);
 $('#btn-cam-retry').addEventListener('click', () => startGame());
 $('#btn-cam-home').addEventListener('click', () => goTitle());
 
@@ -145,7 +173,7 @@ function enterLobby() {
   sound.stopBgm();
 }
 $('#btn-go').addEventListener('click', () => { sound.unlock(); engine.startCountdown(); });
-$('#btn-lobby-home').addEventListener('click', () => goTitle());
+$('#btn-lobby-home').addEventListener('click', backToSetup);
 
 // 카메라 바꾸기: 누를 때마다 다음 카메라 (광각 렌즈 등)
 let toastTimer = 0;
@@ -167,7 +195,7 @@ $('#btn-cam-switch').addEventListener('click', async () => {
     else if (vision.facing === 'environment' || BACK_RE.test(next.label)) settings.facing = 'environment';
     saveSettings();
     const n = (i + 1) % cams.length + 1;
-    toast(`📷 카메라 ${n}/${cams.length}${next.label ? ` · ${next.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '')}` : ''}`);
+    toast(`카메라 ${n}/${cams.length}${next.label ? ` · ${next.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '')}` : ''}`);
   } catch (e) {
     console.warn(e);
     try { await vision.startCamera({ facing: settings.facing }); } catch { showCamError(e); }
@@ -178,12 +206,11 @@ $('#btn-cam-switch').addEventListener('click', async () => {
 engine.on('countdown', () => { show('play'); sound.startBgm(3, 108); });
 engine.on('over', (r) => {
   sound.stopBgm();
-  $('#res-title').textContent = `🏆 ${r.names[r.winner]} 승리!`;
-  $('#res-name0').textContent = r.names[0];
-  $('#res-name1').textContent = r.names[1];
+  $('#res-label').textContent = `${r.names[r.winner]} 승리!`;
   $('#res-score').textContent = `${r.scores[0]} : ${r.scores[1]}`;
-  const sm = r.smashes[0] + r.smashes[1];
-  $('#res-stats').textContent = `최고 랠리 ${r.maxRally}번${sm ? ` · 스매시 ${sm}번` : ''}`;
+  const stats = [['왼쪽', r.names[0]], ['오른쪽', r.names[1]], ['최고 랠리', `${r.maxRally}번`], ['스매시', `${r.smashes[0] + r.smashes[1]}번`]];
+  $('#res-stats').replaceChildren(...stats.map(([k, v]) => el('div', {}, el('span', { class: 'k', text: k }), el('span', { class: 'v', text: v }))));
+  $('#scr-result').classList.toggle('dim', !engine.input); // 폰: 가운데 팝업 / 카메라: 아래쪽 카드 (위쪽 공에 손이 닿게)
   setTimeout(() => { if (engine.state === 'over') show('result'); }, 900);
 });
 engine.on('retry', () => show('play'));
@@ -237,7 +264,6 @@ function renderFsButtons() {
   for (const b of $$('[data-fs]')) {
     b.hidden = hide;
     b.replaceChildren(fsIcon(on));
-    if (b.classList.contains('fs-title')) { const s = document.createElement('span'); s.className = 'fs-label'; s.textContent = label; b.append(s); }
     b.setAttribute('aria-label', label);
   }
 }
@@ -258,7 +284,7 @@ $$('[data-fs]').forEach((b) => b.addEventListener('click', async () => {
   const ok = await fs.enter();
   if (!ok || !fs.isFullscreen()) { await new Promise((r) => setTimeout(r, 300)); if (!fs.isFullscreen()) openFsGuide(); }
 }));
-fs.onChange(renderFsButtons);
+fs.onChange(() => { renderFsButtons(); queueLayout(); });
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.ctrlKey || e.metaKey || e.altKey) return;
   if ((e.key === 'f' || e.key === 'F') && fs.supported()) fs.toggle();
@@ -269,14 +295,12 @@ async function requestWake() {
 }
 function releaseWake() { try { wakeLock?.release(); } catch { /* noop */ } wakeLock = null; }
 
-// ── 세로 화면 안내 ──
+// ── 세로 화면 안내 (카메라 모드만. 폰 모드는 세로로도 꽉 차게) ──
 let rotateDismissed = false;
 function checkRotate() {
   const portrait = window.innerHeight > window.innerWidth;
-  const playing = document.body.dataset.screen && document.body.dataset.screen !== 'title';
-  $('#rotate-hint').hidden = !(portrait && playing && !rotateDismissed && hasHuman());
+  $('#rotate-hint').hidden = !(portrait && !rotateDismissed && engine.input);
 }
-window.addEventListener('resize', checkRotate);
 $('#rotate-dismiss').addEventListener('click', () => { rotateDismissed = true; checkRotate(); });
 
 // ── 시작 ──
