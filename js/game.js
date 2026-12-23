@@ -11,8 +11,8 @@ import { COURT, LEVELS, RULES, SIDE_COLORS, SIDE_LABELS } from './config.js';
 const { W, H, GROUND, NET_X, NET_TOP, NET_HALF, BALL_R: BR, GRAVITY: G } = COURT;
 const GY = GROUND - BR;            // 공 중심이 바닥에 닿는 높이
 const TAU = Math.PI * 2;
-const INK = '#2b2140';
-const FONT = 'system-ui, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
+const INK = '#12264f';
+const FONT = 'Pretendard, system-ui, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
 const HANDS = [[15, 17, 19, 21], [16, 18, 20, 22]]; // 손목, 새끼, 검지, 엄지 (왼손, 오른손)
 const ELBOWS = [13, 14];
 
@@ -94,7 +94,7 @@ export class TennisEngine {
     this.demo = false; this.debug = false;
     this.fps = 60; this._fpsN = 0; this._fpsT = performance.now();
     this._last = performance.now(); this._acc = 0;
-    this._stadium = null;
+    this._stadium = null; this.resize(W, H);
     this._frame = this._frame.bind(this);
     requestAnimationFrame(this._frame);
   }
@@ -102,6 +102,25 @@ export class TennisEngine {
   on(ev, fn) { (this.handlers[ev] ||= []).push(fn); }
   emit(ev, ...a) { for (const fn of this.handlers[ev] || []) { try { fn(...a); } catch (e) { console.warn(e); } } }
   snd(name, ...a) { if (!this.demo) this.sound?.[name]?.(...a); }
+
+  // ── 화면 크기 ──
+  //  코트 좌표는 늘 1280×720(W·H). 화면(캔버스)이 16:9가 아니면 코트 전체가 보이게 맞추고, 남는 곳은 하늘·관중석·잔디로 채움
+  //  화면 좌표 = 코트 좌표 × view.s + (view.x, view.y)
+  resize(VW, VH) {
+    VW = Math.round(VW); VH = Math.round(VH);
+    if (VW !== this.VW || VH !== this.VH) { this.VW = VW; this.VH = VH; this.cv.width = VW; this.cv.height = VH; }
+    this._updateView();
+  }
+  get portrait() { return this.VH > this.VW; }
+  _updateView() {
+    const { VW, VH, portrait, demo } = this;
+    let s = Math.min(VW / W, VH / H), y = (VH - H * s) * 0.6;
+    if (portrait && demo) { s = VW / 1010; y = VH * 0.37 - GROUND * s; } // 세로 첫 화면: 두 선수를 크게, 제목 위쪽에
+    this.view = { s, x: VW / 2 - NET_X * s, y };
+    this.ts = clamp(1 / s, 1, 1.6);  // 코트가 작게 보일 때 글자는 덜 작아지게
+    this.bounds = { x0: -this.view.x / s, x1: (VW - this.view.x) / s, y0: -y / s, y1: (VH - y) / s }; // 화면에 보이는 코트 범위
+    this._stadium = null;
+  }
 
   // ── 설정 ──
   setPlayers(list) {
@@ -129,7 +148,7 @@ export class TennisEngine {
     if (this.touchMode) return;
     this.touchMode = true;
     this._ptr = new Map();
-    const toLocal = (e) => { const r = this.cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; };
+    const toLocal = (e) => { const r = this.cv.getBoundingClientRect(); const v = this.view; return { x: ((e.clientX - r.left) / r.width * this.VW - v.x) / v.s, y: ((e.clientY - r.top) / r.height * this.VH - v.y) / v.s }; };
     const sideFor = (q) => {
       const hs = this.players.filter((p) => !p.cpu);
       if (!hs.length) return -1;
@@ -286,14 +305,14 @@ export class TennisEngine {
   get active() { return ['countdown', 'serve', 'rally', 'point'].includes(this.state); }
 
   startDemo() {
-    this.demo = true; this.frozen = null;
-    this.setPlayers([{ name: '🤖', type: 'cpu' }, { name: '🤖', type: 'cpu' }]);
+    this.demo = true; this.frozen = null; this.banner = null; this._updateView();
+    this.setPlayers([{ name: '컴퓨터', type: 'cpu' }, { name: '컴퓨터', type: 'cpu' }]);
     this.setTarget(7);
     this._startMatch();
   }
 
   enterLobby() {
-    this.demo = false; this.frozen = null; this.banner = null;
+    this.demo = false; this.frozen = null; this.banner = null; this._updateView();
     for (const p of this.players) { p.score = 0; p.ready = !!p.cpu; p.readyHitT = -9; p.hand = p.cpu ? 0 : null; }
     this.ball.visible = false;
     this._setState('lobby');
@@ -448,7 +467,7 @@ export class TennisEngine {
     this.ball.visible = false;
     for (const p of this.players) { p.ready = !!p.cpu; p.readyHitT = -9; }
     const win = this.players[w];
-    this.banner = { title: `🏆 ${win.name} 승리!`, sub: `${this.players[0].score} : ${this.players[1].score}`, color: win.color, t: 0, life: 3.2, big: true };
+    this.banner = { title: `${win.name} 승리!`, sub: `${this.players[0].score} : ${this.players[1].score}`, color: win.color, t: 0, life: 3.2, big: true };
     for (let i = 0; i < 140; i++) this.fx.push({ k: 'conf', x: rand(0, W), y: rand(-200, -10), vx: rand(-60, 60), vy: rand(60, 220), r: rand(5, 10), rot: rand(0, TAU), vr: rand(-6, 6), t: 0, life: rand(3, 5), color: ['#ffd93d', '#ff6b6b', '#4d96ff', '#3ecfb2', '#9b5de5', '#fff'][i % 6] });
     this.snd('fanfare');
     this._setState('over');
@@ -722,7 +741,8 @@ export class TennisEngine {
   // ───────────────────────── 그리기 ─────────────────────────
   render() {
     const c = this.ctx;
-    c.setTransform(this.cv.width / W, 0, 0, this.cv.height / H, 0, 0);
+    const v = this.view;
+    c.setTransform(v.s, 0, 0, v.s, v.x, v.y); // 코트 좌표
     if (this.input && this.input.drawTo(c, W, H)) { c.fillStyle = 'rgba(14,10,40,0.18)'; c.fillRect(0, 0, W, H); }
     else this._drawStadium(c);
     c.save();
@@ -734,49 +754,65 @@ export class TennisEngine {
     if (this.ball.visible) this._drawBallFull(c);
     this._drawFx(c);
     c.restore();
+    if (this.frozen === 'absent') this._drawAbsent(c);
+    c.setTransform(1, 0, 0, 1, 0, 0);         // 화면 좌표
     if (this.state !== 'idle' && !this.demo) this._drawHud(c);
     this._drawOverlays(c);
     if (this.debug) this._drawDebug(c);
   }
 
   _drawStadium(c) {
+    const { x0, x1, y0 } = this.bounds, v = this.view, top = this.portrait ? (this.demo ? 180 : -40) : 300; // 관중석 꼭대기
     if (!this._stadium) {
-      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const cv = document.createElement('canvas'); cv.width = this.VW; cv.height = this.VH;
       const s = cv.getContext('2d');
-      const g = s.createLinearGradient(0, 0, 0, GROUND);
-      g.addColorStop(0, '#6fb8ff'); g.addColorStop(1, '#cdeaff');
-      s.fillStyle = g; s.fillRect(0, 0, W, H);
+      s.setTransform(v.s, 0, 0, v.s, v.x, v.y);
+      const g = s.createLinearGradient(0, y0, 0, top + 60);
+      g.addColorStop(0, '#4fa8ff'); g.addColorStop(1, '#cdeaff');
+      s.fillStyle = g; s.fillRect(x0, y0, x1 - x0, top + 60 - y0);
       // 관중석
-      s.fillStyle = '#5a4d8f'; s.fillRect(0, 300, W, GROUND - 300);
-      const cols = ['#ff6b6b', '#ffd93d', '#3ecfb2', '#4d96ff', '#9b5de5', '#fff', '#ff9f68'];
-      for (let row = 0; row < 7; row++) {
-        for (let x = 10 + (row % 2) * 14; x < W; x += 28) {
-          s.fillStyle = cols[(x * 7 + row * 13) % cols.length];
-          s.globalAlpha = 0.75;
-          s.beginPath(); s.arc(x, 318 + row * 30, 9, 0, TAU); s.fill();
+      s.fillStyle = '#2c4f96'; s.fillRect(x0, top, x1 - x0, GROUND - top);
+      s.fillStyle = '#fff'; s.fillRect(x0, top - 8, x1 - x0, 8);
+      const cols = ['#ff6b6b', '#ffd93d', '#3ecfb2', '#4d96ff', '#ff9f68', '#fff', '#ff9ec4'];
+      for (let row = 0; top + 18 + row * 30 < 520; row++) {
+        for (let i = Math.floor(x0 / 28); i * 28 < x1 + 28; i++) {
+          s.fillStyle = cols[(((i * 5 + row * 13 + (i * i % 3)) % 7) + 7) % 7];
+          s.globalAlpha = this.demo ? 0.45 : 0.7;
+          s.beginPath(); s.arc(10 + i * 28 + (row % 2) * 14, top + 20 + row * 30, 9, 0, TAU); s.fill();
         }
       }
       s.globalAlpha = 1;
-      s.fillStyle = '#2f7d4f'; s.fillRect(0, 528, W, GROUND - 528);
-      s.fillStyle = 'rgba(255,255,255,0.15)'; for (let x = 0; x < W; x += 160) s.fillRect(x, 528, 80, GROUND - 528);
+      s.fillStyle = '#2f7d4f'; s.fillRect(x0, 528, x1 - x0, GROUND - 528);
+      s.fillStyle = 'rgba(255,255,255,0.15)'; for (let x = Math.floor(x0 / 160) * 160; x < x1; x += 160) s.fillRect(x, 528, 80, GROUND - 528);
       this._stadium = cv;
     }
-    c.drawImage(this._stadium, 0, 0, W, H);
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this._stadium, 0, 0); c.restore();
+    // 천천히 흘러가는 구름 (관중석 위 하늘에만)
+    c.fillStyle = 'rgba(255,255,255,0.85)';
+    const span = x1 - x0 + 400, sky = top - y0;
+    for (let i = 0; i < 4; i++) {
+      const x = x0 - 200 + (i * span / 4 + performance.now() / 1000 * (10 + i * 3)) % span, y = y0 + sky * (0.22 + (i * 0.37 % 0.5)), r = 24 * this.ts;
+      c.beginPath(); c.arc(x - r * 1.3, y, r * 0.8, 0, TAU); c.arc(x, y - r * 0.4, r * 1.15, 0, TAU); c.arc(x + r * 1.4, y, r * 0.85, 0, TAU); c.rect(x - r * 1.3, y, r * 2.7, r * 0.8); c.fill();
+    }
   }
 
   _drawCourt(c) {
+    const { x0, x1, y0, y1 } = this.bounds;
     // 내 편 색
-    c.fillStyle = 'rgba(77,150,255,0.08)'; c.fillRect(0, 0, NET_X, GROUND);
-    c.fillStyle = 'rgba(255,107,107,0.08)'; c.fillRect(NET_X, 0, W - NET_X, GROUND);
+    c.fillStyle = 'rgba(77,150,255,0.08)'; c.fillRect(x0, y0, NET_X - x0, GROUND - y0);
+    c.fillStyle = 'rgba(255,107,107,0.08)'; c.fillRect(NET_X, y0, x1 - NET_X, GROUND - y0);
     // 가운데 점선 (여기를 넘어가지 않게)
-    c.save(); c.setLineDash([14, 14]); c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 3;
-    c.beginPath(); c.moveTo(NET_X, 0); c.lineTo(NET_X, NET_TOP - 10); c.stroke(); c.restore();
+    if (!this.demo) {
+      c.save(); c.setLineDash([14, 14]); c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(NET_X, Math.max(y0, 0)); c.lineTo(NET_X, NET_TOP - 10); c.stroke(); c.restore();
+    }
     // 바닥
     const g = c.createLinearGradient(0, GROUND, 0, H);
     g.addColorStop(0, '#43b26f'); g.addColorStop(1, '#2a8551');
-    c.fillStyle = g; c.fillRect(0, GROUND, W, H - GROUND);
-    c.fillStyle = '#fff'; c.fillRect(0, GROUND - 2, W, 5);
-    c.fillStyle = 'rgba(255,255,255,0.55)'; c.fillRect(0, GROUND + 26, W, 3);
+    c.fillStyle = g; c.fillRect(x0, GROUND, x1 - x0, y1 - GROUND + 20);
+    c.fillStyle = 'rgba(255,255,255,0.07)'; for (let y = H; y < y1; y += 180) c.fillRect(x0, y, x1 - x0, 90); // 잔디 줄무늬
+    c.fillStyle = '#fff'; c.fillRect(x0, GROUND - 2, x1 - x0, 5);
+    c.fillStyle = 'rgba(255,255,255,0.55)'; c.fillRect(x0, GROUND + 26, x1 - x0, 3);
     // 공 그림자
     const b = this.ball;
     if (b.visible) {
@@ -799,7 +835,7 @@ export class TennisEngine {
     if (p.cpu) { this._drawCpu(c, p); return; }
     if (this._isTouch(p)) {
       if (p.rackets[0].on) this._drawRacket(c, p.rackets[0], p.color);
-      this._nameTag(c, p, halfCenter(p.side), GROUND + 34);
+      this._nameTag(c, p, halfCenter(p.side), GROUND + 34 * this.ts);
       return;
     }
     if (!p.present || !p.body.ok) {
@@ -814,12 +850,15 @@ export class TennisEngine {
 
   _nameTag(c, p, x, y) {
     const serving = this.state === 'serve' && this.server === p.side;
-    const label = `${p.type === 'kid' ? '🧒 ' : ''}${p.name}${serving ? ' 🎾' : ''}`;
+    const label = `${p.name}${serving ? ' · 서브' : ''}`, k = this.ts;
     c.font = `900 26px ${FONT}`;
     const w = c.measureText(label).width + 30;
-    x = clamp(x, w / 2 + 6, W - w / 2 - 6);
-    rrect(c, x - w / 2, y - 21, w, 42, 21); c.fillStyle = p.color; c.fill(); c.lineWidth = 3.5; c.strokeStyle = INK; c.stroke();
-    text(c, label, x, y + 1, { size: 26, stroke: null });
+    x = clamp(x, w * k / 2 + 6, W - w * k / 2 - 6);
+    c.save(); c.translate(x, y); c.scale(k, k);
+    rrect(c, -w / 2, -18, w, 42, 21); c.fillStyle = 'rgba(18,38,79,0.28)'; c.fill();
+    rrect(c, -w / 2, -21, w, 42, 21); c.fillStyle = p.color; c.fill();
+    text(c, label, 0, 1, { size: 26, sw: 5 });
+    c.restore();
   }
 
   _drawGhost(c, p, label = true) {
@@ -830,7 +869,7 @@ export class TennisEngine {
     c.beginPath(); c.arc(x, 330, 46, 0, TAU); c.stroke();
     rrect(c, x - 70, 390, 140, 180, 50); c.stroke();
     c.restore();
-    if (label) text(c, `${SIDE_LABELS[p.side]} 선수는 여기에 서요 🙋`, x, 610, { size: 28 });
+    if (label) text(c, `${SIDE_LABELS[p.side]} 선수는 여기에 서요`, x, 610, { size: 28 });
   }
 
   // 라켓 손을 고르기 전: 손바닥에 노란 동그라미
@@ -907,7 +946,7 @@ export class TennisEngine {
       const x = halfCenter(p.side);
       if (p.ready) {
         const k = clamp((this.time - p.readyHitT) * 3, 0, 1);
-        text(c, p.cpu ? '🤖 준비 완료!' : '준비 완료! ✅', x, 170 + (1 - k) * 20, { size: 40, color: '#fff' });
+        text(c, p.cpu ? '컴퓨터 준비 완료!' : '준비 완료!', x, 170 + (1 - k) * 20, { size: 40 * this.ts, color: '#fff' });
         continue;
       }
       if (!p.present) continue;
@@ -915,15 +954,19 @@ export class TennisEngine {
       c.beginPath(); c.arc(q.x, q.y, 52 * pulse, 0, TAU); c.fillStyle = 'rgba(255,255,255,0.22)'; c.fill();
       c.lineWidth = 4; c.strokeStyle = 'rgba(255,255,255,0.85)'; c.stroke();
       this._drawBall(c, q.x, q.y, this.time * 2, 34);
-      text(c, this.state === 'over' ? '한 판 더? 공을 톡!' : this._isTouch(p) ? '손가락으로 톡!' : '라켓 쥘 손으로 톡!', q.x, q.y + 80, { size: 30 });
+      text(c, this.state === 'over' ? '한 판 더? 공을 톡!' : this._isTouch(p) ? '손가락으로 톡!' : '라켓 쥘 손으로 톡!', q.x, q.y + 80, { size: 30 * this.ts });
     }
-    if (this.state === 'lobby') {
-      const msg = this.touchMode ? '자기 쪽 공을 손가락으로 톡 치면 시작! 쓸어 올리듯 치면 세게 나가요' : '양쪽에 한 명씩! 공을 톡 친 손이 라켓 손이 돼요';
-      c.font = `900 26px ${FONT}`;
-      const w = c.measureText(msg).width + 44;
-      rrect(c, W / 2 - w / 2, 18, w, 50, 25); c.fillStyle = 'rgba(255,250,242,0.94)'; c.fill(); c.lineWidth = 4; c.strokeStyle = INK; c.stroke();
-      text(c, msg, W / 2, 44, { size: 26, color: INK, stroke: null });
-    }
+  }
+
+  // 흰 알약 판에 한 줄 글 (화면 좌표, 화면보다 넓으면 줄임)
+  _pill(c, msg, y) {
+    c.font = `900 28px ${FONT}`;
+    const w = c.measureText(msg).width + 56, k = Math.min(1, (this.VW - 30) / w);
+    c.save(); c.translate(this.VW / 2, y); c.scale(k, k);
+    rrect(c, -w / 2, -25, w, 58, 29); c.fillStyle = 'rgba(18,38,79,0.28)'; c.fill();
+    rrect(c, -w / 2, -29, w, 58, 29); c.fillStyle = '#fff'; c.fill();
+    text(c, msg, 0, 1, { size: 28, color: INK, stroke: null });
+    c.restore();
   }
 
   _drawBall(c, x, y, rot, r, squash = 0, sqA = 0) {
@@ -963,12 +1006,12 @@ export class TennisEngine {
       if (!p.cpu && this.stateT > 3) {
         const k = 1 + Math.sin(this.time * 7) * 0.12;
         c.beginPath(); c.arc(b.x, b.y, 44 * k, 0, TAU); c.lineWidth = 5; c.strokeStyle = '#ffd93d'; c.stroke();
-        text(c, '라켓으로 팡!', b.x, b.y - 70, { size: 30, color: '#ffd93d' });
+        text(c, '라켓으로 팡!', b.x, b.y - 70, { size: 30 * this.ts, color: '#ffd93d' });
       }
     }
-    if (b.y < -BR) {  // 화면 위로 높이 뜬 공 표시
-      const x = clamp(b.x, 20, W - 20);
-      c.beginPath(); c.moveTo(x, 6); c.lineTo(x - 16, 34); c.lineTo(x + 16, 34); c.closePath();
+    if (b.y < this.bounds.y0 - BR) {  // 화면 위로 높이 뜬 공 표시
+      const x = clamp(b.x, 20, W - 20), t = this.bounds.y0;
+      c.beginPath(); c.moveTo(x, t + 6); c.lineTo(x - 16, t + 34); c.lineTo(x + 16, t + 34); c.closePath();
       c.fillStyle = '#d9f23f'; c.fill(); c.lineWidth = 3; c.strokeStyle = INK; c.stroke();
     } else this._drawBall(c, b.x, b.y, b.rot, BR * (this.hitStop > 0 ? 1.25 : 1), b.squash, b.squashA);
   }
@@ -997,18 +1040,24 @@ export class TennisEngine {
         c.fillStyle = f.color; c.fillRect(-f.r, -f.r * 0.45, f.r * 2, f.r * 0.9); c.restore();
       }
     }
+    if (this.demo) return; // 첫 화면에서는 글자가 제목과 겹치지 않게
     for (const p of this.pops) {
       const k = p.t / p.life, s = k < 0.15 ? 0.6 + k / 0.15 * 0.5 : 1.1 - Math.min(0.1, (k - 0.15));
       c.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
-      text(c, p.text, p.x, p.y - k * 40, { size: Math.round(p.size * s), color: p.color });
+      text(c, p.text, p.x, p.y - k * 40, { size: Math.round(p.size * s * this.ts), color: p.color });
       c.globalAlpha = 1;
     }
   }
 
+  // 점수판 (화면 좌표)
   _drawHud(c) {
-    const [a, b] = this.players, cx = W / 2, y = 14, w = 560, h = 72;
-    if (this.state === 'lobby') return;
-    rrect(c, cx - w / 2, y, w, h, 22); c.fillStyle = 'rgba(255,250,242,0.95)'; c.fill(); c.lineWidth = 4; c.strokeStyle = INK; c.stroke();
+    const [a, b] = this.players, cx = this.VW / 2, y = 14, w = 560, h = 72;
+    if (this.state === 'lobby') {
+      this._pill(c, this.touchMode ? '자기 쪽 공을 손가락으로 톡! 쓸어 올리면 세게 나가요' : this.players.every((p) => p.cpu) ? '컴퓨터끼리 한 판! 구경해 볼까요?' : '양쪽에 한 명씩! 공을 톡 친 손이 라켓 손이 돼요', 48);
+      return;
+    }
+    rrect(c, cx - w / 2, y + 5, w, h, 24); c.fillStyle = 'rgba(18,38,79,0.28)'; c.fill();
+    rrect(c, cx - w / 2, y, w, h, 24); c.fillStyle = '#fff'; c.fill();
     c.font = `900 26px ${FONT}`;
     const name = (p, x, align) => {
       let s = p.name; while (c.measureText(s).width > 170 && s.length > 1) s = s.slice(0, -1);
@@ -1029,28 +1078,33 @@ export class TennisEngine {
   _drawOverlays(c) {
     if (this.state === 'countdown' && !this.frozen) {
       const left = Math.ceil(RULES.COUNTDOWN_SEC - this.stateT), f = this.stateT % 1;
-      text(c, String(Math.max(1, left)), W / 2, H / 2 - 30, { size: Math.round(190 * (1.25 - f * 0.25)), color: '#ffd93d', sw: 18 });
+      text(c, String(Math.max(1, left)), this.VW / 2, this.VH / 2 - 30, { size: Math.round(190 * (1.25 - f * 0.25)), color: '#ffd93d', sw: 18 });
     }
     const bn = this.banner;
-    if (bn) {
+    if (bn && !this.demo) {
       const k = bn.t / bn.life, a = k < 0.12 ? k / 0.12 : k > 0.82 ? (1 - k) / 0.18 : 1, s = k < 0.12 ? 0.7 + k / 0.12 * 0.3 : 1;
       c.globalAlpha = clamp(a, 0, 1);
-      const yy = bn.big ? 250 : 240;
-      text(c, bn.title, W / 2, yy, { size: Math.round((bn.big ? 84 : 60) * s), color: '#fff', stroke: bn.color, sw: bn.big ? 16 : 12 });
-      if (bn.sub) text(c, bn.sub, W / 2, yy + (bn.big ? 80 : 60), { size: bn.big ? 48 : 30, color: '#fff', sw: 7 });
+      const v = this.view, yy = this.portrait ? v.y - 20 : v.y + 240 * v.s, cx = this.VW / 2; // 세로 화면에서는 코트 위쪽 하늘에
+      c.font = `900 ${bn.big ? 84 : 60}px ${FONT}`;
+      const fit = Math.min(1, (this.VW - 60) / c.measureText(bn.title).width);
+      text(c, bn.title, cx, yy, { size: Math.round((bn.big ? 84 : 60) * s * fit), color: '#fff', stroke: bn.color, sw: bn.big ? 16 : 12 });
+      if (bn.sub) text(c, bn.sub, cx, yy + (bn.big ? 80 : 60), { size: bn.big ? 48 : 30, color: '#fff', sw: 7 });
       c.globalAlpha = 1;
     }
-    if (this.frozen === 'absent') {
-      for (const s of this.missing) {
-        const x0 = s === 0 ? 0 : NET_X, cx = halfCenter(s), p = this.players[s];
-        c.fillStyle = 'rgba(14,11,34,0.55)'; c.fillRect(x0, 0, NET_X, H);
-        text(c, '⏸ 잠깐 멈춤', cx, 170, { size: 34, color: '#ffd93d' });
-        text(c, '🙈', cx, 250, { size: 90, stroke: null });
-        text(c, `${p.name} 선수가 안 보여요`, cx, 350, { size: 38 });
-        text(c, `화면 ${SIDE_LABELS[s]} 반쪽 안에 서 주세요`, cx, 400, { size: 26 });
-      }
-      if (!this.missing.length) text(c, '좋아요! 곧 다시 시작해요', W / 2, H / 2, { size: 44, color: '#ffd93d' });
+  }
+
+  // 카메라에서 안 보이는 선수 쪽에 흰 안내판 (코트 좌표)
+  _drawAbsent(c) {
+    const card = (x, w, a, b) => {
+      rrect(c, x - w / 2, 257, w, 150, 34); c.fillStyle = 'rgba(18,38,79,0.28)'; c.fill();
+      rrect(c, x - w / 2, 250, w, 150, 34); c.fillStyle = '#fff'; c.fill();
+      text(c, a, x, 300, { size: 34, color: '#ff4b3e', stroke: null }); text(c, b, x, 352, { size: 25, color: INK, stroke: null });
+    };
+    for (const s of this.missing) {
+      c.fillStyle = 'rgba(10,30,84,0.5)'; c.fillRect(s === 0 ? 0 : NET_X, 0, NET_X, H);
+      card(halfCenter(s), 540, `${this.players[s].name} 선수가 안 보여요!`, `화면 ${SIDE_LABELS[s]} 반쪽 안에 서 주세요`);
     }
+    if (!this.missing.length) card(W / 2, 560, '좋아요!', '곧 다시 시작해요');
   }
 
   _drawDebug(c) {
@@ -1061,7 +1115,7 @@ export class TennisEngine {
       `선수: ${this.players.map((p) => `${p.name}=${p.present ? 'O' : 'X'}`).join(' ')} · 공 e=${this.ball.e.toFixed(2)}`,
     ];
     c.font = `700 16px ${FONT}`;
-    rrect(c, 8, H - 96, 560, 84, 10); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fill();
-    lines.forEach((l, i) => text(c, l, 18, H - 76 + i * 24, { size: 16, align: 'left', stroke: null, weight: 700 }));
+    rrect(c, 8, this.VH - 96, 560, 84, 10); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fill();
+    lines.forEach((l, i) => text(c, l, 18, this.VH - 76 + i * 24, { size: 16, align: 'left', stroke: null, weight: 700 }));
   }
 }
