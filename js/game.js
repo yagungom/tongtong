@@ -743,8 +743,8 @@ export class TennisEngine {
     const c = this.ctx;
     const v = this.view;
     c.setTransform(v.s, 0, 0, v.s, v.x, v.y); // 코트 좌표
-    if (this.input && this.input.drawTo(c, W, H)) { c.fillStyle = 'rgba(14,10,40,0.18)'; c.fillRect(0, 0, W, H); }
-    else this._drawStadium(c);
+    this._drawStadium(c);
+    this.input?.drawTo?.(c, W, H); // 방은 지우고 두 사람만 오려서 경기장 앞에 세움
     c.save();
     if (this.shake > 0.5) c.translate(rand(-1, 1) * this.shake, rand(-1, 1) * this.shake);
     this._drawCourt(c);
