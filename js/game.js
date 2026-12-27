@@ -319,8 +319,10 @@ export class TennisEngine {
     this.emit('lobby');
   }
 
-  startCountdown() {
+  // 처음이면 경기 대신 따라 하기부터 (js/learn.js). 다 하면 startCountdown(true) 로 진짜 경기 시작
+  startCountdown(learned = false) {
     if (this.demo) return;
+    if (!learned && this.players.some((p) => !p.cpu) && this.wantLearn?.()) { this.frozen = null; this.banner = null; this.ball.visible = false; this._setState('learn'); this.emit('learn'); return; }
     this.frozen = null; this.banner = null; this.ball.visible = false; this.cdShown = 0;
     for (const p of this.players) p.score = 0;
     this._setState('countdown');
@@ -408,7 +410,7 @@ export class TennisEngine {
     this._impact(b.x, b.y, P.color, power, Math.atan2(vy, vx));
     if (power >= RULES.SMASH_POWER) { P.smashes++; this._pop('스매시!', b.x, b.y - 60, '#ffd93d', 54); }
     else if (power >= 0.42) this._pop(['나이스!', '굿샷!', '좋아!', '팡!'][Math.floor(Math.random() * 4)], b.x, b.y - 52, '#fff', 36);
-    if (this.state === 'serve') this._setState('rally');
+    if (this.state === 'learn') { /* 따라 하기에서는 랠리를 안 셈 */ } else if (this.state === 'serve') this._setState('rally');
     else {
       this.rally++;
       this.maxRally = Math.max(this.maxRally, this.rally);
@@ -486,6 +488,7 @@ export class TennisEngine {
     const STEP = 1 / 120;
     let n = 0;
     while (this._acc >= STEP && n < 24) { this._update(STEP); this._acc -= STEP; n++; }
+    if (this.state === 'learn') this.coach?.update(dt);
     try { this.render(); } catch (e) { console.warn(e); }
     this._fpsN++;
     if (now - this._fpsT > 1000) { this.fps = this._fpsN * 1000 / (now - this._fpsT); this._fpsN = 0; this._fpsT = now; }
@@ -514,6 +517,7 @@ export class TennisEngine {
     for (const p of this.players) if (p.cpu) this._cpuStep(p, dt);
     switch (this.state) {
       case 'lobby': case 'over': this._readyStep(); break;
+      case 'learn': this.learnStep?.(dt); break;
       case 'countdown': {
         const left = Math.ceil(RULES.COUNTDOWN_SEC - this.stateT);
         if (left !== this.cdShown && left > 0) { this.cdShown = left; this.snd('beep', false); }
@@ -756,7 +760,7 @@ export class TennisEngine {
     c.restore();
     if (this.frozen === 'absent') this._drawAbsent(c);
     c.setTransform(1, 0, 0, 1, 0, 0);         // 화면 좌표
-    if (this.state !== 'idle' && !this.demo) this._drawHud(c);
+    if (this.state !== 'idle' && this.state !== 'learn' && !this.demo) this._drawHud(c);
     this._drawOverlays(c);
     if (this.debug) this._drawDebug(c);
   }
