@@ -45,9 +45,9 @@ export function startLearn(G, opts) {
   const ball = (hard) => (c, q) => { const n = net(who.side), t0 = hard ? 0.68 : 0.8, k = q < t0 ? 0 : (q - t0) * (hard ? 640 : 300); disc(c, 145 + n * (96 + k), 118 + (q < t0 ? Math.sin(q * 6) * 4 : -k * 0.25), 12, '#d8f24a', 5); };
   const step = (o) => ({ side: 'R', done, help, finger: touch && finger(o.hard), kid: touch ? null : swing(o.hard), prop: ball(o.hard), loop: o.hard ? 1.9 : undefined, ...o });
   const steps = [
-    step({ id: 'serve', say: touch ? '공을 톡 눌러요!' : '떠 있는 공을 손으로 톡 쳐요!', enter() { put(0, 0); this.side = who.side ? 'L' : 'R'; } }),
+    step({ id: touch ? 'serve-touch' : 'serve', say: touch ? '공을 톡 눌러요!' : '떠 있는 공을 손으로 톡 쳐요!', enter() { put(0, 0); this.side = who.side ? 'L' : 'R'; } }),
     step({ id: 'back', say: '공이 오면 받아쳐요!', enter() { put(1, 0, true); this.side = who.side ? 'L' : 'R'; } }),
-    step({ id: 'hard', say: touch ? '세게 쓸어 치면 스매시!' : '팔을 세게 휘두르면 스매시!', hard: true, enter() { put(people.length > 1 ? 2 : 0, touch ? 0.25 : 0.4); this.side = who.side ? 'L' : 'R'; } }),
+    step({ id: touch ? 'hard-touch' : 'hard', say: touch ? '세게 쓸어 치면 스매시!' : '팔을 세게 휘두르면 스매시!', hard: true, enter() { put(people.length > 1 ? 2 : 0, touch ? 0.25 : 0.4); this.side = who.side ? 'L' : 'R'; } }),
   ];
   return G.coach = new Coach({ ...opts, key: KEY, input: touch ? 'touch' : 'camera', here: () => who.present, steps });
 }
