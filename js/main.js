@@ -1,6 +1,8 @@
 // 통통 테니스 — 화면 흐름 담당
 import { $, $$, el, store } from './util.js';
 import * as fs from './fullscreen.js';
+import { wantsPractice, askPractice } from './coach.js';
+import { startLearn, KEY as LEARN } from './learn.js';
 import { TennisEngine } from './game.js';
 import { TennisSound } from './sound.js';
 import { DuoVision } from './duo-vision.js';
@@ -203,6 +205,11 @@ $('#btn-cam-switch').addEventListener('click', async () => {
     try { await vision.startCamera({ facing: settings.facing }); } catch { showCamError(e); }
   }
 });
+
+// ── 따라 하기 (처음 한 번. 카메라와 폰은 따로) ──
+engine.wantLearn = () => wantsPractice(LEARN, engine.touchMode ? 'touch' : 'camera');
+engine.on('learn', () => { show('learn'); startLearn(engine, { host: stageEl, mute: () => !settings.sfx, onDone: () => engine.startCountdown(true) }); });
+$('#btn-practice').addEventListener('click', () => { askPractice(); show('title'); });
 
 // ── 경기 ──
 engine.on('countdown', () => { show('play'); sound.startBgm(3, 108); });
