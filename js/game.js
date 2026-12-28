@@ -7,6 +7,7 @@
 //  · 규칙: 내 코트에서 정해진 횟수(어른 1번, 어린이 2번)보다 더 튕기면 상대 득점,
 //          네트에 걸리면 친 사람 실점. 정한 점수를 먼저 내면 승리
 import { COURT, LEVELS, RULES, SIDE_COLORS, SIDE_LABELS } from './config.js';
+import { Juice } from './juice.js';
 
 const { W, H, GROUND, NET_X, NET_TOP, NET_HALF, BALL_R: BR, GRAVITY: G } = COURT;
 const GY = GROUND - BR;            // 공 중심이 바닥에 닿는 높이
@@ -90,6 +91,7 @@ export class TennisEngine {
     this.server = 0; this.rally = 0; this.maxRally = 0; this.shotId = 0; this.totalShots = 0;
     this.lastPoint = null; this.banner = null; this.cdShown = 0;
     this.fx = []; this.pops = [];
+    this.juice = new Juice({ ink: INK }); // 득점 순간 색종이 (js/juice.js). 치는 순간 효과는 아래 _impact
     this.hitStop = 0; this.shake = 0;
     this.demo = false; this.debug = false;
     this.fps = 60; this._fpsN = 0; this._fpsT = performance.now();
@@ -454,6 +456,7 @@ export class TennisEngine {
     this.snd('point');
     this._pop('+1', winner === 0 ? W / 2 - 60 : W / 2 + 60, 100, w.color, 40);
     this._burst(halfCenter(winner), 220, w.color, 26);
+    if (!this.demo) { this.juice.fit(W, H); this.juice.cheer(50, [w.color, '#ffffff', '#ffd93d']); }
     this.emit('point', winner, reason);
   }
 
@@ -731,6 +734,7 @@ export class TennisEngine {
     for (let i = 0; i < n; i++) this.fx.push({ k: 'dot', x: x + rand(-10, 10), y, vx: rand(-140, 140) * (1 + power), vy: rand(-160, -40) * (1 + power * 0.6), r: rand(3, 6), color: 'rgba(255,255,255,0.85)', t: 0, life: 0.4 });
   }
   _updateFx(dt) {
+    this.juice.update(dt);
     for (const f of this.fx) {
       f.t += dt;
       if (f.k === 'dot') { f.vy += 600 * dt; f.x += f.vx * dt; f.y += f.vy * dt; }
@@ -756,7 +760,7 @@ export class TennisEngine {
     for (const p of this.players) this._drawPlayer(c, p, showReady);
     if (showReady) this._drawReady(c);
     if (this.ball.visible) this._drawBallFull(c);
-    this._drawFx(c);
+    this._drawFx(c); this.juice.fit(W, H); this.juice.draw(c);
     c.restore();
     if (this.frozen === 'absent') this._drawAbsent(c);
     c.setTransform(1, 0, 0, 1, 0, 0);         // 화면 좌표
